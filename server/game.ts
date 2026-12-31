@@ -258,7 +258,6 @@ export function attachGame(io: Server) {
 
     room.reveal = {
       correct: { lat: item.lat, lng: item.lng, year: item.year, month: item.month },
-      label: item.label,
       revealedAt: Date.now(),
       rows: ranking(room).map((p) => ({
         playerId: p.id,

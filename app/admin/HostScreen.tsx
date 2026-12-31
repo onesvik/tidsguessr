@@ -497,7 +497,6 @@ function HostReveal({ state, reveal, elapsed }: { state: RoomState; reveal: Reve
   const answerBlock = (big: boolean) => (
     <div className="min-w-0">
       {date && <div className={`text-green-400 font-black capitalize ${big ? "text-7xl drop-shadow-lg" : "text-3xl"}`}>{date}</div>}
-      {reveal.label && <div className={`text-white font-semibold ${big ? "text-3xl mt-2 drop-shadow" : "text-lg truncate"}`}>{reveal.label}</div>}
     </div>
   );
 
