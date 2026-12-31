@@ -50,8 +50,6 @@ export interface RevealRow {
 
 export interface Reveal {
   correct: { lat: number | null; lng: number | null; year: number | null; month: number | null };
-  /** The host's caption for the photo, shown with the answer. */
-  label: string;
   rows: RevealRow[];
   isLastRound: boolean;
   /** Server clock (ms) when the reveal started; TV and phones time its steps from this. */
