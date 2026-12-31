@@ -18,6 +18,8 @@ interface Props {
   answer: { lat: number; lng: number } | null;
   guesses: MapGuess[];
   labels?: boolean;
+  /** How many guesses to draw, in the order given; the rest appear later. Default: all. */
+  shown?: number;
 }
 
 function Fit({ points }: { points: [number, number][] }) {
@@ -37,16 +39,19 @@ function Fit({ points }: { points: [number, number][] }) {
   return null;
 }
 
-export default function ResultMap({ answer, guesses, labels = true }: Props) {
+export default function ResultMap({ answer, guesses, labels = true, shown }: Props) {
   const icons = useMemo(
     () => new Map(guesses.map((g) => [g.id, guessPin(g.color, labels ? g.name : undefined, g.me)])),
     [guesses, labels],
   );
   const answerIcon = useMemo(() => answerPin(), []);
+  // Fit to every pin from the start, so the map doesn't jump as pins drop in.
   const points: [number, number][] = [
     ...(answer ? [[answer.lat, answer.lng] as [number, number]] : []),
     ...guesses.map((g) => [g.lat, g.lng] as [number, number]),
   ];
+
+  const visible = shown === undefined ? guesses : guesses.slice(0, shown);
 
   return (
     <MapContainer center={[30, 10]} zoom={2} worldCopyJump className="h-full w-full">
@@ -56,14 +61,14 @@ export default function ResultMap({ answer, guesses, labels = true }: Props) {
       />
       <Fit points={points} />
       {answer &&
-        guesses.map((g) => (
+        visible.map((g) => (
           <Polyline
             key={`line-${g.id}`}
             positions={[[g.lat, g.lng], [answer.lat, answer.lng]]}
             pathOptions={{ color: g.color, weight: 2, dashArray: "4 6", opacity: 0.8 }}
           />
         ))}
-      {guesses.map((g) => (
+      {visible.map((g) => (
         <Marker key={g.id} position={[g.lat, g.lng]} icon={icons.get(g.id)} zIndexOffset={g.me ? 500 : 0} />
       ))}
       {answer && <Marker position={[answer.lat, answer.lng]} icon={answerIcon} zIndexOffset={1000} />}

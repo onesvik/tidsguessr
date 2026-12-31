@@ -3,6 +3,7 @@ import type { Server, Socket } from "socket.io";
 import {
   COUNTDOWN_MS,
   NAME_MAX,
+  REVEAL_MS,
   type Ack,
   type FinalRow,
   type Guess,
@@ -253,6 +254,8 @@ export function attachGame(io: Server) {
 
     room.reveal = {
       correct: { lat: item.lat, lng: item.lng, year: item.year, month: item.month },
+      label: item.label,
+      revealedAt: Date.now(),
       rows: ranking(room).map((p) => ({
         playerId: p.id,
         name: p.name,
@@ -390,6 +393,14 @@ export function attachGame(io: Server) {
     on("host:end-round", () => {
       const room = hostRoom(socket);
       if (room?.status === "round_active") endRound(room);
+    });
+
+    // Jump the reveal to the standings, on the TV and the phones.
+    on("host:skip-reveal", () => {
+      const room = hostRoom(socket);
+      if (room?.status !== "round_results" || !room.reveal) return;
+      room.reveal.revealedAt = Math.min(room.reveal.revealedAt, Date.now() - REVEAL_MS);
+      broadcast(room);
     });
 
     on("host:next", () => {

@@ -4,13 +4,14 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
 import type { Socket } from "socket.io-client";
-import Countdown from "@/components/Countdown";
-import { MonthPicker, YearPicker } from "@/components/GuessInputs";
+import { MonthSelect, YearSlider, YearStepper } from "@/components/GuessInputs";
 import MyRound from "@/components/MyRound";
-import { FinalStandings, RoundStandings } from "@/components/Standings";
+import CountUp from "@/components/CountUp";
+import { FinalStandings } from "@/components/Standings";
 import { playerColor } from "@/lib/colors";
 import { points } from "@/lib/format";
-import type { Guess, RoomState } from "@/lib/protocol";
+import { MONTHS } from "@/lib/months";
+import { REVEAL_MS, type Guess, type RoomState } from "@/lib/protocol";
 import { load, playerKey, remove, save, type PlayerSession } from "@/lib/storage";
 import { useRoom, useTicker } from "@/lib/useRoom";
 
@@ -65,7 +66,7 @@ export default function GamePage() {
       )}
       {state.status === "lobby" && <Lobby state={state} onLeave={leave} />}
       {state.status === "round_active" && <ActiveRound key={state.round} state={state} room={room} />}
-      {state.status === "round_results" && <RevealView key={state.round} state={state} />}
+      {state.status === "round_results" && <RevealView key={state.round} state={state} room={room} />}
       {state.status === "finished" && state.final && (
         <main className="page-transition flex flex-col items-center min-h-dvh px-4 py-10 gap-6 max-w-lg mx-auto w-full">
           <h1 className="text-4xl font-black text-white">Sluttresultat</h1>
@@ -127,11 +128,13 @@ function ActiveRound({ state, room }: { state: RoomState; room: Room }) {
   useTicker(true);
   const now = room.serverNow();
   if (state.startsAt && now < state.startsAt) {
+    const left = Math.ceil((state.startsAt - now) / 1000);
     return (
-      <main className="h-dvh">
-        <Countdown round={state.round} secondsLeft={Math.ceil((state.startsAt - now) / 1000)} />
-        {/* Start loading the photo during the countdown. */}
-        {state.media?.type === "image" && <link rel="preload" as="image" href={state.media.url} />}
+      <main className="page-transition flex flex-col items-center justify-center h-dvh gap-3 px-6 text-center">
+        <div className="text-slate-400 text-sm font-semibold uppercase tracking-widest">Runde {state.round + 1} / {state.totalRounds}</div>
+        <div key={left} className="page-transition text-8xl font-black text-white tabular-nums">{left}</div>
+        <div className="text-2xl font-bold text-white">Se på TV-en 👀</div>
+        <div className="text-slate-400 text-sm">Gjett på kartet her når bildet vises.</div>
       </main>
     );
   }
@@ -145,35 +148,32 @@ function GuessView({ state, room, now }: { state: RoomState; room: Room; now: nu
   const [lng, setLng] = useState<number | null>(sent?.lng ?? null);
   const [year, setYear] = useState(sent?.year ?? Math.round((lo + hi) / 2));
   const [month, setMonth] = useState(sent?.month ?? 6);
-  const [touched, setTouched] = useState(false);
-  const [tab, setTab] = useState<"photo" | "map">("photo");
-  const [zoomed, setZoomed] = useState(false);
   const [hint, setHint] = useState("");
   const [sending, setSending] = useState(false);
   const { emit } = room;
 
-  // Keep the server up to date, so a pin counts even if time runs out before "Send".
+  // Keep the server up to date from the start, so year and month count even if time runs out before "Send".
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (!touched || sent) return;
+    if (sent) return;
     if (draftTimer.current) clearTimeout(draftTimer.current);
     draftTimer.current = setTimeout(() => emit("player:draft", { lat, lng, year, month } satisfies Guess), 300);
-  }, [lat, lng, year, month, touched, sent, emit]);
+  }, [lat, lng, year, month, sent, emit]);
 
   const secondsLeft = state.endsAt ? Math.max(0, Math.ceil((state.endsAt - now) / 1000)) : null;
   const waitingFor = state.players.filter((p) => p.connected && !p.hasGuessed).length;
   const myColor = state.you ? playerColor(state.you.id) : undefined;
 
-  function edit<T>(setter: (v: T) => void) {
-    return (v: T) => {
-      setter(v);
-      setTouched(true);
-    };
-  }
+  // One buzz when ten seconds are left.
+  const buzzed = useRef(false);
+  useEffect(() => {
+    if (sent || buzzed.current || secondsLeft === null || secondsLeft > 10 || secondsLeft === 0) return;
+    buzzed.current = true;
+    navigator.vibrate?.(200);
+  }, [secondsLeft, sent]);
 
   async function send(withoutPin = false) {
     if (lat === null && !withoutPin) {
-      setTab("map");
       setHint("Trykk på kartet der du tror bildet er tatt");
       return;
     }
@@ -199,148 +199,137 @@ function GuessView({ state, room, now }: { state: RoomState; room: Room; now: nu
         </div>
       </div>
 
-      {/* Photo / map switch */}
-      <div className="shrink-0 grid grid-cols-2 gap-1 p-1 bg-slate-800">
-        {(["photo", "map"] as const).map((t) => (
-          <button
-            key={t}
-            onClick={() => { setTab(t); setHint(""); }}
-            className={`py-2 rounded-lg font-black text-sm tracking-wide transition-colors ${tab === t ? "bg-white text-slate-900" : "text-slate-300"}`}
-          >
-            {t === "photo" ? "📷 BILDE" : <>🗺️ KART {lat !== null && <span className="text-green-500">●</span>}</>}
-          </button>
-        ))}
-      </div>
-
-      <div className="relative flex-1 min-h-0 bg-black">
-        {tab === "photo" && state.media && (
-          state.media.type === "image" ? (
-            <img
-              src={state.media.url}
-              alt="Hvor og når er dette tatt?"
-              onClick={() => setZoomed(true)}
-              className="absolute inset-0 w-full h-full object-contain cursor-zoom-in"
-            />
-          ) : (
-            <video src={state.media.url} className="absolute inset-0 w-full h-full object-contain" autoPlay loop muted playsInline controls />
-          )
+      <div className="relative flex-1 min-h-0">
+        <PickMap
+          lat={lat}
+          lng={lng}
+          disabled={Boolean(sent)}
+          color={myColor}
+          onPick={(a, b) => {
+            setLat(a);
+            setLng(b);
+            setHint("");
+          }}
+        />
+        {lat === null && !sent && !hint && (
+          <div className="absolute top-2 inset-x-2 z-[1000] pointer-events-none text-center">
+            <span className="inline-block bg-slate-900/85 text-white text-sm font-semibold rounded-lg px-3 py-1.5 shadow">
+              Trykk der du tror bildet er tatt
+            </span>
+          </div>
         )}
-        {tab === "photo" && state.media?.type === "image" && (
-          <span className="absolute bottom-2 right-2 bg-black/60 text-white text-xs px-2 py-1 rounded-md pointer-events-none">Trykk for å zoome</span>
-        )}
-        {/* The map stays mounted so zoom and position survive switching tabs. */}
-        <div className={`absolute inset-0 ${tab === "map" ? "" : "invisible"}`}>
-          <PickMap
-            lat={lat}
-            lng={lng}
-            visible={tab === "map"}
-            disabled={Boolean(sent)}
-            color={myColor}
-            onPick={(a, b) => {
-              setLat(a);
-              setLng(b);
-              setTouched(true);
-              setHint("");
-            }}
-          />
-        </div>
         {hint && (
-          <div className="absolute bottom-8 inset-x-2 z-[1000] bg-blue-600 text-white text-sm font-semibold text-center rounded-lg px-3 py-2 shadow-lg">
+          <div className="absolute bottom-3 inset-x-2 z-[1000] bg-blue-600 text-white text-sm font-semibold text-center rounded-lg px-3 py-2 shadow-lg">
             {hint}
           </div>
         )}
       </div>
 
-      <div className="shrink-0 bg-slate-900 border-t border-slate-700 px-4 py-3 flex flex-col gap-3">
+      <div className="shrink-0 bg-slate-900 border-t border-slate-700 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col gap-2">
         {sent ? (
-          <div className="text-center py-2">
+          <div className="text-center py-1">
             <div className="text-green-400 font-black text-lg">Svar sendt ✓</div>
-            <div className="text-slate-400 text-sm">
+            <div className="text-slate-300 text-sm">
+              {sent.lat !== null ? "📍 Sted satt" : "📍 Uten sted"} · {sent.year} · {MONTHS[sent.month - 1]}
+            </div>
+            <div className="text-slate-500 text-sm mt-1">
               {waitingFor > 0 ? `Venter på ${waitingFor} ${waitingFor === 1 ? "spiller" : "spillere"}…` : "Alle har svart!"}
             </div>
           </div>
         ) : (
           <>
-            <YearPicker value={year} onChange={edit(setYear)} range={state.yearRange} />
-            <MonthPicker value={month} onChange={edit(setMonth)} />
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
+              <YearStepper value={year} onChange={setYear} range={state.yearRange} />
+              <MonthSelect value={month} onChange={setMonth} />
+            </div>
+            <YearSlider value={year} onChange={setYear} range={state.yearRange} />
+            <div className="flex gap-2 items-center">
               <button
                 onClick={() => send()}
                 disabled={sending}
-                className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-black text-lg rounded-xl py-3 transition-colors"
+                className="flex-1 h-13 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-black text-lg rounded-xl transition-colors"
               >
                 {lat === null ? "Velg sted på kartet" : "Send svar"}
               </button>
-              {lat === null && tab === "map" && (
-                <button onClick={() => send(true)} disabled={sending} className="px-3 text-slate-400 text-sm underline">
-                  Send uten sted
+              {lat === null && (
+                <button onClick={() => send(true)} disabled={sending} className="px-2 text-slate-400 text-sm underline">
+                  Uten sted
                 </button>
               )}
             </div>
           </>
         )}
       </div>
-
-      {zoomed && state.media && (
-        <div className="fixed inset-0 z-[2000] bg-black overflow-auto" onClick={() => setZoomed(false)}>
-          <img src={state.media.url} alt="" className="min-w-full min-h-full object-contain" />
-          <button className="fixed top-3 right-3 bg-black/70 text-white rounded-full w-10 h-10 text-xl" aria-label="Lukk">✕</button>
-        </div>
-      )}
     </main>
   );
 }
 
-function RevealView({ state }: { state: RoomState }) {
-  const [tab, setTab] = useState<"me" | "board">("me");
+function RevealView({ state, room }: { state: RoomState; room: Room }) {
   const reveal = state.reveal;
+  const elapsed = reveal ? room.serverNow() - reveal.revealedAt : 0;
+  const waiting = elapsed < REVEAL_MS;
+  // Tick only until the TV reaches the standings.
+  useTicker(waiting);
   if (!reveal) return null;
   const meId = state.you?.id;
-  const myRow = reveal.rows.find((r) => r.playerId === meId);
-  const myRank = reveal.rows.findIndex((r) => r.playerId === meId) + 1;
+  const myIndex = reveal.rows.findIndex((r) => r.playerId === meId);
+  const myRow = myIndex >= 0 ? reveal.rows[myIndex] : undefined;
+  const myRank = myIndex + 1;
+  const delta = myRow?.prevRank != null ? myRow.prevRank - myRank : null;
   const { correct } = reveal;
 
+  // Nothing here until the TV has shown the answer and the pins, so no phone spoils it.
+  if (waiting) {
+    return (
+      <main className="page-transition flex flex-col items-center justify-center h-dvh gap-3 px-6 text-center">
+        <div className="text-slate-400 text-sm font-semibold uppercase tracking-widest">Runde {state.round + 1} / {state.totalRounds}</div>
+        <div className="text-6xl">👀</div>
+        <div className="text-2xl font-bold text-white">Se på TV-en</div>
+        <div className="text-slate-400 text-sm">Poengene dine kommer straks.</div>
+      </main>
+    );
+  }
+
+  const myGuess = myRow?.score.guess;
   return (
     <main className="page-transition flex flex-col h-dvh overflow-hidden">
       <div className="shrink-0 bg-slate-800 border-b border-slate-700 px-4 py-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-slate-400 text-xs">Runde {state.round + 1} / {state.totalRounds}</div>
-          {myRow && (
-            <div className="text-yellow-400 font-black text-lg leading-tight whitespace-nowrap">
-              +{points(myRow.score.total)} <span className="text-slate-400 font-semibold text-sm">· nr. {myRank}</span>
+          {myRow ? (
+            <div className="text-yellow-400 font-black text-2xl leading-tight tabular-nums">
+              <CountUp to={myRow.score.total} prefix="+" />
             </div>
+          ) : (
+            <div className="text-slate-400 font-semibold">Du var ikke med</div>
           )}
         </div>
-        <div className="flex bg-slate-700 rounded-lg p-0.5 shrink-0">
-          {(["me", "board"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-3 py-1.5 rounded-md text-sm font-bold transition-colors ${tab === t ? "bg-white text-slate-900" : "text-slate-400"}`}
-            >
-              {t === "me" ? "Mitt resultat" : "Poengtavle"}
-            </button>
-          ))}
-        </div>
+        {myRow && (
+          <div className="text-right shrink-0">
+            <div className="text-white font-black text-2xl">nr. {myRank}</div>
+            {delta !== null && delta !== 0 && (
+              <div className={`text-sm font-bold ${delta > 0 ? "text-green-400" : "text-red-400"}`}>
+                {delta > 0 ? `↑ ${delta} plass${delta === 1 ? "" : "er"}` : `↓ ${-delta} plass${delta === -1 ? "" : "er"}`}
+              </div>
+            )}
+            <div className="text-slate-400 text-xs tabular-nums">{points(myRow.totalScore)} totalt</div>
+          </div>
+        )}
       </div>
 
-      <div className="shrink-0 h-[38dvh] border-b border-slate-700">
+      <div className="shrink-0 h-[34dvh] border-b border-slate-700">
         <ResultMap
           answer={correct.lat !== null && correct.lng !== null ? { lat: correct.lat, lng: correct.lng } : null}
-          guesses={reveal.rows.flatMap((r) =>
-            r.score.guess?.lat != null && r.score.guess.lng != null
-              ? [{ id: r.playerId, name: r.name, lat: r.score.guess.lat, lng: r.score.guess.lng, color: playerColor(r.playerId), me: r.playerId === meId }]
-              : [],
-          )}
+          guesses={
+            myRow && myGuess?.lat != null && myGuess.lng != null
+              ? [{ id: myRow.playerId, name: "Deg", lat: myGuess.lat, lng: myGuess.lng, color: playerColor(myRow.playerId), me: true }]
+              : []
+          }
         />
       </div>
 
       <div className="flex-1 overflow-y-auto p-4">
-        {tab === "me" ? (
-          myRow ? <MyRound score={myRow.score} correct={correct} /> : <p className="text-slate-400 text-center mt-8">Du var ikke med denne runden.</p>
-        ) : (
-          <RoundStandings rows={reveal.rows} meId={meId} />
-        )}
+        {myRow ? <MyRound score={myRow.score} correct={correct} /> : <p className="text-slate-400 text-center mt-8">Du var ikke med denne runden.</p>}
       </div>
 
       <div className="shrink-0 px-4 py-3 text-center border-t border-slate-700">
