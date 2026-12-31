@@ -35,7 +35,7 @@ Phones that lock, lose WiFi or refresh rejoin on their own, with their points. T
 
 | Part     | Max  | Rule                                                       |
 | -------- | ---- | ---------------------------------------------------------- |
-| Location | 5000 | Drops off with distance from the right spot                |
+| Location | 5000 | Full within 50 m; ~3000 at 10 km, ~1000 at 100 km, ~200 at 400 km |
 | Year     | 2500 | Zero once you're 10+ years off                             |
 | Month    | 500  | Full for the exact month, half for one off (des–jan counts) |
 

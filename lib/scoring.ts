@@ -13,8 +13,12 @@ export function haversineKm(lat1: number, lng1: number, lat2: number, lng2: numb
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+/**
+ * Tuned for photos within one country (Norway): full points within 50 m, about 3000 for the
+ * right town (10 km), about 1000 at 100 km, and next to nothing for the wrong part of the country.
+ */
 export function scoreLocation(km: number): number {
-  return Math.round(MAX_LOCATION * Math.exp(-Math.pow(Math.max(0, km - 0.02) / 150, 0.2)));
+  return Math.round(MAX_LOCATION * Math.exp(-Math.sqrt(Math.max(0, km - 0.05) / 40)));
 }
 
 export function scoreYear(guess: number, correct: number): number {
