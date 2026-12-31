@@ -1,4 +1,4 @@
-# TurGuessr
+# TidsGuessr
 
 Multiplayer party game: everyone sees the same photo or video and guesses **where** (pin on a map) and **when** (year + month) it was taken. Closest guess wins the round. Built for 17. mai 2026.
 

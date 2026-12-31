@@ -50,7 +50,7 @@ export default function JoinForm() {
   return (
     <main className="page-transition flex flex-col items-center justify-center min-h-dvh px-4 py-8 gap-8">
       <div className="text-center">
-        <h1 className="text-5xl font-black tracking-tight text-white mb-2">TurGuessr</h1>
+        <h1 className="text-5xl font-black tracking-tight text-white mb-2">TidsGuessr</h1>
         <p className="text-slate-400 text-lg">Gjett sted, år og måned 🫲😜🫱</p>
       </div>
 

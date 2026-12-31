@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "TurGuessr",
+  title: "TidsGuessr",
   description: "Gjett sted, år og måned",
 };
 
