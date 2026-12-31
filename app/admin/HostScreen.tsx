@@ -230,7 +230,7 @@ function Lobby({ state, room, media, onMedia, pin, onClose }: {
         </section>
 
         <section className="bg-slate-800 rounded-2xl p-5">
-          <MediaManager media={media} onChange={onMedia} pin={pin} />
+          <MediaManager media={media} onChange={onMedia} pin={pin} roomCode={state.code} />
         </section>
       </div>
     </main>
