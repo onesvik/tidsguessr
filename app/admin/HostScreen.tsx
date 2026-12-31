@@ -111,7 +111,7 @@ export default function HostScreen() {
     if (pinRequired && !pin) return <PinGate error={error} onPin={(p) => { setPin(p); save(PIN_KEY, p); setError(""); }} />;
     return (
       <Centered>
-        <h1 className="text-5xl font-black text-white">TurGuessr</h1>
+        <h1 className="text-5xl font-black text-white">TidsGuessr</h1>
         <p className="text-slate-400">Lag et rom. Spillerne blir med fra mobilen med QR-koden.</p>
         <button onClick={create} className={`${button} bg-blue-600 hover:bg-blue-500 text-white text-xl px-10 py-4`}>
           Opprett rom
@@ -176,7 +176,7 @@ function Lobby({ state, room, media, onMedia, pin, onClose }: {
   return (
     <main className="page-transition min-h-dvh px-4 py-6 max-w-6xl mx-auto w-full flex flex-col gap-6">
       <header className="flex items-center justify-between gap-4">
-        <h1 className="text-3xl font-black text-white">TurGuessr <span className="text-slate-500 font-semibold text-lg">· vert</span></h1>
+        <h1 className="text-3xl font-black text-white">TidsGuessr <span className="text-slate-500 font-semibold text-lg">· vert</span></h1>
         <button onClick={onClose} className="text-slate-400 hover:text-red-400 text-sm underline">Steng rom</button>
       </header>
 

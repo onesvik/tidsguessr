@@ -21,9 +21,9 @@ export function remove(key: string) {
   } catch {}
 }
 
-export const playerKey = (code: string) => `turguessr:player:${code.toUpperCase()}`;
-export const HOST_KEY = "turguessr:host";
-export const PIN_KEY = "turguessr:pin";
+export const playerKey = (code: string) => `tidsguessr:player:${code.toUpperCase()}`;
+export const HOST_KEY = "tidsguessr:host";
+export const PIN_KEY = "tidsguessr:pin";
 
 export interface PlayerSession {
   token: string;
