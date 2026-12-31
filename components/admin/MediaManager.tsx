@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import type { MediaItem } from "@/lib/protocol";
 import { MONTHS } from "@/lib/months";
+import { load, PACK_KEY, remove, save, type SelectedPack } from "@/lib/storage";
 
 const PickMap = dynamic(() => import("@/components/maps/PickMap"), { ssr: false });
 
@@ -22,9 +23,23 @@ export function missingAnswers(m: MediaItem): string[] {
 }
 
 export default function MediaManager({
-  media, onChange, pin,
-}: { media: MediaItem[]; onChange: (update: (prev: MediaItem[]) => MediaItem[]) => void; pin: string }) {
+  media, onChange, pin, roomCode,
+}: { media: MediaItem[]; onChange: (update: (prev: MediaItem[]) => MediaItem[]) => void; pin: string; roomCode: string }) {
   const [packs, setPacks] = useState<Pack[]>([]);
+  // A chosen pack stays hidden (no photos, no answers) so the TV gives nothing away; "edit" shows it.
+  const [selected, setSelected] = useState<SelectedPack | null>(() => {
+    const saved = load<SelectedPack>(PACK_KEY);
+    return saved?.code === roomCode ? saved : null;
+  });
+  const [editing, setEditing] = useState(false);
+  const hidden = selected !== null && !editing && media.length > 0;
+
+  function choose(pack: SelectedPack | null) {
+    setSelected(pack);
+    setEditing(false);
+    if (pack) save(PACK_KEY, pack);
+    else remove(PACK_KEY);
+  }
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -76,11 +91,11 @@ export default function MediaManager({
   async function loadPack(slug: string) {
     const res = await fetch(`/api/preset/${slug}`, { headers });
     if (!res.ok) return setNotice("Fant ikke pakken");
-    const data = (await res.json()) as { items: MediaItem[] };
-    onChange((prev) => {
-      const have = new Set(prev.map((m) => m.id));
-      return [...prev, ...data.items.filter((m) => !have.has(m.id))];
-    });
+    const data = (await res.json()) as { name?: string; items: MediaItem[] };
+    // Choosing a pack replaces the rounds, so it's clear what will be played.
+    onChange(() => data.items);
+    setNotice("");
+    choose({ code: roomCode, slug, name: data.name ?? packs.find((p) => p.slug === slug)?.name ?? slug });
   }
 
   async function savePack() {
@@ -94,6 +109,7 @@ export default function MediaManager({
     if (res.ok) {
       setPackName("");
       loadPacks();
+      choose({ code: roomCode, slug: data.slug, name: packName.trim() });
     }
   }
 
@@ -134,6 +150,7 @@ export default function MediaManager({
 
   return (
     <div className="flex flex-col gap-4">
+      {!hidden && (
       <label
         onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
         onDragLeave={() => setDragging(false)}
@@ -160,6 +177,7 @@ export default function MediaManager({
           }}
         />
       </label>
+      )}
 
       {progress && (
         <div className="flex flex-col gap-1">
@@ -175,29 +193,83 @@ export default function MediaManager({
         <div className="flex flex-col gap-2">
           <div className="text-slate-400 text-xs uppercase tracking-wide font-semibold">Lagrede pakker</div>
           <div className="flex flex-wrap gap-2">
-            {packs.map((p) => (
-              <button
-                key={p.slug}
-                onClick={() => loadPack(p.slug)}
-                className="bg-slate-700 hover:bg-slate-600 text-white rounded-xl px-4 py-2 text-left border border-slate-600 hover:border-blue-500 transition-colors"
-              >
-                <div className="font-bold text-sm">{p.name}</div>
-                <div className="text-slate-400 text-xs">{p.count} bilder/videoer</div>
-              </button>
-            ))}
+            {packs.map((p) => {
+              const active = selected?.slug === p.slug && media.length > 0;
+              return (
+                <button
+                  key={p.slug}
+                  onClick={() => !active && loadPack(p.slug)}
+                  aria-pressed={active}
+                  className={`rounded-xl px-4 py-2 text-left border-2 transition-colors ${
+                    active ? "bg-green-700/40 border-green-500 text-white" : "bg-slate-700 hover:bg-slate-600 text-white border-slate-600 hover:border-blue-500"
+                  }`}
+                >
+                  <div className="font-bold text-sm">{active && "✓ "}{p.name}</div>
+                  <div className="text-slate-400 text-xs">{active ? "Valgt" : `${p.count} bilder/videoer`}</div>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {media.length > 0 && (
+      {hidden && selected && (
+        <div className="bg-green-900/30 border border-green-600/60 rounded-xl p-5 flex flex-col gap-4">
+          <div>
+            <div className="text-green-300 font-black text-xl">✓ {selected.name} er valgt</div>
+            <div className="text-slate-300 text-sm mt-1">
+              {media.length} runder. Bildene og fasiten er skjult, så TV-en ikke røper noe.
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={shuffle} className="bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold rounded-lg px-3 py-2">
+              🔀 Stokk rekkefølgen
+            </button>
+            <button
+              onClick={() => {
+                setEditing(true);
+                setPackName(selected.name);
+              }}
+              className="bg-slate-700 hover:bg-slate-600 text-amber-300 text-sm font-semibold rounded-lg px-3 py-2"
+            >
+              ✏️ Rediger pakke (viser fasit)
+            </button>
+            <button
+              onClick={() => {
+                onChange(() => []);
+                choose(null);
+              }}
+              className="text-red-400 hover:text-red-300 text-sm px-2"
+            >
+              Fjern valg
+            </button>
+          </div>
+        </div>
+      )}
+
+      {media.length > 0 && !hidden && (
         <>
+          {selected && editing && (
+            <div className="flex items-center justify-between gap-2 bg-amber-900/30 border border-amber-600/60 rounded-xl px-4 py-2">
+              <span className="text-amber-200 text-sm font-semibold">Redigerer «{selected.name}» – fasiten vises</span>
+              <button onClick={() => setEditing(false)} className="bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold rounded-lg px-3 py-1.5">
+                Ferdig, skjul
+              </button>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="text-white font-bold">{media.length} runder</div>
             <div className="flex gap-2">
               <button onClick={shuffle} className="bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold rounded-lg px-3 py-1.5">
                 🔀 Stokk
               </button>
-              <button onClick={() => onChange(() => [])} className="text-red-400 hover:text-red-300 text-sm px-2">
+              <button
+                onClick={() => {
+                  onChange(() => []);
+                  choose(null);
+                }}
+                className="text-red-400 hover:text-red-300 text-sm px-2"
+              >
                 Fjern alle
               </button>
             </div>

@@ -24,6 +24,7 @@ export function remove(key: string) {
 export const playerKey = (code: string) => `tidsguessr:player:${code.toUpperCase()}`;
 export const HOST_KEY = "tidsguessr:host";
 export const PIN_KEY = "tidsguessr:pin";
+export const PACK_KEY = "tidsguessr:pack";
 
 export interface PlayerSession {
   token: string;
@@ -33,4 +34,11 @@ export interface PlayerSession {
 export interface HostSession {
   code: string;
   hostToken: string;
+}
+
+/** The pack the host chose for a room; its photos stay hidden on the TV until "edit". */
+export interface SelectedPack {
+  code: string;
+  slug: string;
+  name: string;
 }
