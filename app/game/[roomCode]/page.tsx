@@ -260,7 +260,8 @@ function GuessView({ state, room, now }: { state: RoomState; room: Room; now: nu
 function RevealView({ state, room }: { state: RoomState; room: Room }) {
   const reveal = state.reveal;
   const elapsed = reveal ? room.serverNow() - reveal.revealedAt : 0;
-  const waiting = elapsed < REVEAL_MS;
+  // After the last round phones show no points at all; the podium on the TV comes next.
+  const waiting = elapsed < REVEAL_MS || Boolean(reveal?.isLastRound);
   // Tick only until the TV reaches the standings.
   useTicker(waiting);
   if (!reveal) return null;
@@ -278,7 +279,7 @@ function RevealView({ state, room }: { state: RoomState; room: Room }) {
         <div className="text-slate-400 text-sm font-semibold uppercase tracking-widest">Runde {state.round + 1} / {state.totalRounds}</div>
         <div className="text-6xl">👀</div>
         <div className="text-2xl font-bold text-white">Se på TV-en</div>
-        <div className="text-slate-400 text-sm">Poengene dine kommer straks.</div>
+        <div className="text-slate-400 text-sm">{reveal.isLastRound ? "Sluttresultatet kommer straks…" : "Poengene dine kommer straks."}</div>
       </main>
     );
   }

@@ -4,6 +4,7 @@ import {
   COUNTDOWN_MS,
   NAME_MAX,
   FINAL_MS,
+  LAST_ROUND_PAUSE_MS,
   REVEAL_MS,
   type Ack,
   type FinalRow,
@@ -271,6 +272,19 @@ export function attachGame(io: Server) {
     };
     room.status = "round_results";
     broadcast(room);
+    // The last round shows no standings: after the pins, the TV goes straight to the podium.
+    if (room.reveal.isLastRound) {
+      room.roundTimer = setTimeout(() => finishGame(room), REVEAL_MS + LAST_ROUND_PAUSE_MS);
+    }
+  }
+
+  function finishGame(room: Room) {
+    if (room.status !== "round_results") return;
+    if (room.roundTimer) clearTimeout(room.roundTimer);
+    room.roundTimer = null;
+    room.status = "finished";
+    room.finishedAt = Date.now();
+    broadcast(room);
   }
 
   function resetToLobby(room: Room) {
@@ -404,6 +418,7 @@ export function attachGame(io: Server) {
     on("host:skip-reveal", () => {
       const room = hostRoom(socket);
       if (room?.status !== "round_results" || !room.reveal) return;
+      if (room.reveal.isLastRound) return finishGame(room);
       room.reveal.revealedAt = Math.min(room.reveal.revealedAt, Date.now() - REVEAL_MS);
       broadcast(room);
     });
@@ -412,9 +427,7 @@ export function attachGame(io: Server) {
       const room = hostRoom(socket);
       if (!room || room.status !== "round_results") return;
       if (room.round + 1 >= room.media.length) {
-        room.status = "finished";
-        room.finishedAt = Date.now();
-        broadcast(room);
+        finishGame(room);
       } else {
         startRound(room, room.round + 1);
       }
