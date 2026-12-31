@@ -333,7 +333,7 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
       )}
       {state.status === "round_results" && revealing && (
         <button onClick={() => room.emit("host:skip-reveal")} className={`${button} bg-slate-700 hover:bg-slate-600 text-white`}>
-          Hopp til poeng
+          {state.reveal?.isLastRound ? "Gå til sluttresultat" : "Hopp til poeng"}
         </button>
       )}
       {state.status === "round_results" && !revealing && (
@@ -488,11 +488,11 @@ function HostReveal({ state, reveal, elapsed }: { state: RoomState; reveal: Reve
   }, [shown, stage]);
   useEffect(() => {
     if (stage === "pins") beep(700, 160);
-    if (stage === "scores") {
+    if (stage === "scores" && !reveal.isLastRound) {
       beep(660, 120);
       setTimeout(() => beep(990, 260), 130);
     }
-  }, [stage]);
+  }, [stage, reveal.isLastRound]);
 
   const answerBlock = (big: boolean) => (
     <div className="min-w-0">
@@ -529,7 +529,13 @@ function HostReveal({ state, reveal, elapsed }: { state: RoomState; reveal: Reve
           {state.media?.type === "image" && <img src={state.media.url} alt="" className="w-full aspect-video object-cover" />}
           <div className="p-4">{answerBlock(false)}</div>
         </div>
-        {stage === "scores" ? (
+        {stage === "scores" && reveal.isLastRound ? (
+          // No standings after the last round: the podium is the big reveal.
+          <div className="page-transition text-center py-6">
+            <div className="text-6xl mb-3">🏆</div>
+            <div className="text-white font-black text-3xl">Og nå… sluttresultatet!</div>
+          </div>
+        ) : stage === "scores" ? (
           <RoundStandings rows={reveal.rows} big animate />
         ) : (
           <div className="text-slate-400 text-xl text-center animate-pulse py-6">

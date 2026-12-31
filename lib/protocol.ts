@@ -95,6 +95,8 @@ export const COUNTDOWN_MS = 3000;
 export const REVEAL_PHOTO_MS = 3000;
 export const REVEAL_PINS_MS = 4000;
 export const REVEAL_MS = REVEAL_PHOTO_MS + REVEAL_PINS_MS;
+/** After the last round's pins the server waits this long, then goes to the final podium. */
+export const LAST_ROUND_PAUSE_MS = 2000;
 
 /** The final podium on the TV: third, second, then the winner, then everyone. Phones wait for FINAL_MS. */
 export const FINAL_THIRD_MS = 1500;
