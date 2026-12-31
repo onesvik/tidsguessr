@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type { Socket } from "socket.io-client";
 import MediaManager, { missingAnswers } from "@/components/admin/MediaManager";
-import Countdown from "@/components/Countdown";
 import JoinCard from "@/components/JoinCard";
 import { FinalStandings, RoundStandings } from "@/components/Standings";
 import { playerColor } from "@/lib/colors";
 import { MONTHS } from "@/lib/months";
 import { TIMER_CHOICES, type MediaItem, type RoomState } from "@/lib/protocol";
+import { beep, setMuted, unlockAudio } from "@/lib/sound";
 import { HOST_KEY, load, PIN_KEY, remove, save, type HostSession } from "@/lib/storage";
 import { useRoom, useTicker } from "@/lib/useRoom";
 
@@ -236,15 +236,195 @@ function Lobby({ state, room, media, onMedia, pin, onClose }: {
   );
 }
 
+/** True once the mouse has been still for `ms`; any movement makes it false again. */
+function useIdle(ms: number) {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout>;
+    const wake = () => {
+      setIdle(false);
+      clearTimeout(t);
+      t = setTimeout(() => setIdle(true), ms);
+    };
+    wake();
+    window.addEventListener("mousemove", wake);
+    window.addEventListener("keydown", wake);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("mousemove", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, [ms]);
+  return idle;
+}
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void document.documentElement.requestFullscreen?.();
+}
+
 /** What runs on the TV during the game, with the host's controls. */
 function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose: () => void }) {
   useTicker(state.status === "round_active");
   const now = room.serverNow();
   const counting = state.status === "round_active" && state.startsAt !== null && now < state.startsAt;
+  const guessing = state.status === "round_active" && !counting;
+  const countLeft = counting && state.startsAt ? Math.ceil((state.startsAt - now) / 1000) : null;
   const secondsLeft = state.endsAt ? Math.max(0, Math.ceil((state.endsAt - now) / 1000)) : null;
   const online = state.players.filter((p) => p.connected);
   const answered = online.filter((p) => p.hasGuessed).length;
   const item = state.host?.media[state.round];
+  const idle = useIdle(3000);
+  const [sound, setSound] = useState(true);
+  const [confirmEnd, setConfirmEnd] = useState(false);
+
+  useEffect(() => unlockAudio(), []);
+  useEffect(() => setMuted(!sound), [sound]);
+
+  // 3-2-1 beeps, a higher one when the photo shows, and ticks for the last five seconds.
+  useEffect(() => {
+    if (countLeft !== null && countLeft >= 1 && countLeft <= 3) beep(520, 120);
+  }, [countLeft]);
+  useEffect(() => {
+    if (guessing) beep(880, 260);
+  }, [guessing, state.round]);
+  useEffect(() => {
+    if (guessing && secondsLeft !== null && state.timerSeconds > 0 && secondsLeft >= 1 && secondsLeft <= 5) beep(440, 80, 0.15);
+  }, [guessing, secondsLeft, state.timerSeconds]);
+
+  const endRound = () => room.emit("host:end-round");
+  const next = () => room.emit("host:next");
+
+  // Space moves the game on; ending a round early needs a second press so it can't happen by accident.
+  useEffect(() => {
+    if (!confirmEnd) return;
+    const t = setTimeout(() => setConfirmEnd(false), 2500);
+    return () => clearTimeout(t);
+  }, [confirmEnd]);
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, select")) return;
+      if (e.key === "f" || e.key === "F") toggleFullscreen();
+      else if (e.key === "m" || e.key === "M") setSound((s) => !s);
+      else if (e.key === " " || e.key === "Enter") {
+        e.preventDefault();
+        if (state.status === "round_results") room.emit("host:next");
+        else if (guessing) {
+          setConfirmEnd(!confirmEnd);
+          if (confirmEnd) room.emit("host:end-round");
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [state.status, guessing, confirmEnd, room]);
+
+  const controls = (
+    <div className="flex items-center gap-2">
+      {guessing && (
+        <button onClick={endRound} className={`${button} bg-amber-600 hover:bg-amber-500 text-white text-sm`}>
+          Avslutt runde
+        </button>
+      )}
+      {state.status === "round_results" && (
+        <button onClick={next} className={`${button} ${state.reveal?.isLastRound ? "bg-purple-600 hover:bg-purple-500" : "bg-green-600 hover:bg-green-500"} text-white`}>
+          {state.reveal?.isLastRound ? "Vis sluttresultat" : "Neste runde →"}
+        </button>
+      )}
+      {state.status === "finished" && (
+        <>
+          <button onClick={() => room.emit("host:restart")} className={`${button} bg-green-600 hover:bg-green-500 text-white`}>
+            Spill igjen
+          </button>
+          <button onClick={onClose} className={`${button} bg-slate-700 hover:bg-slate-600 text-white`}>Steng rom</button>
+        </>
+      )}
+      <button onClick={() => setSound((s) => !s)} className={`${button} bg-slate-700/80 hover:bg-slate-600 text-white px-3`} aria-label={sound ? "Slå av lyd" : "Slå på lyd"} title="Lyd (M)">
+        {sound ? "🔊" : "🔇"}
+      </button>
+      <button onClick={toggleFullscreen} className={`${button} bg-slate-700/80 hover:bg-slate-600 text-white px-3`} aria-label="Fullskjerm" title="Fullskjerm (F)">
+        ⛶
+      </button>
+    </div>
+  );
+
+  const roomCode = (
+    <div className="bg-black/60 backdrop-blur rounded-xl px-4 py-2 text-slate-300 text-sm">
+      Bli med: <span className="font-mono text-yellow-400 font-black text-2xl tracking-widest align-middle">{state.code}</span>
+    </div>
+  );
+
+  // During a round the photo gets the whole screen; everything else floats on top of it.
+  if (state.status === "round_active") {
+    return (
+      <main className={`relative h-dvh overflow-hidden bg-black ${idle ? "cursor-none" : ""}`}>
+        {counting && countLeft !== null && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-slate-900">
+            <div className="text-slate-400 text-2xl font-semibold uppercase tracking-widest">Runde {state.round + 1} / {state.totalRounds}</div>
+            <div key={countLeft} className="page-transition text-[14rem] leading-none font-black text-white tabular-nums">{countLeft}</div>
+          </div>
+        )}
+
+        {guessing && state.media?.type === "image" && (
+          <img src={state.media.url} alt="" className="absolute inset-0 w-full h-full object-contain" />
+        )}
+        {guessing && state.media?.type === "video" && (
+          <video src={state.media.url} className="absolute inset-0 w-full h-full object-contain" autoPlay loop muted playsInline />
+        )}
+        {/* Preload during the countdown so the photo is there the moment it starts. */}
+        {counting && state.media?.type === "image" && <link rel="preload" as="image" href={state.media.url} />}
+
+        {/* Top: round, host controls (hide when the mouse is still), timer */}
+        <div className="absolute top-0 inset-x-0 flex items-start justify-between gap-4 p-4 bg-linear-to-b from-black/70 to-transparent">
+          <div className="bg-black/60 backdrop-blur rounded-xl px-4 py-2 text-white font-black text-2xl">
+            Runde {state.round + 1} / {state.totalRounds}
+          </div>
+          <div className={`transition-opacity duration-300 ${idle ? "opacity-0 pointer-events-none" : "opacity-100"}`}>{controls}</div>
+          {guessing && secondsLeft !== null && (
+            <div
+              className={`min-w-28 text-center rounded-2xl px-5 py-2 font-black text-6xl tabular-nums backdrop-blur ${
+                secondsLeft <= 10 ? "bg-red-600/90 text-white animate-pulse" : "bg-black/60 text-white"
+              }`}
+            >
+              {secondsLeft}
+            </div>
+          )}
+        </div>
+
+        {confirmEnd && (
+          <div className="absolute top-24 inset-x-0 flex justify-center pointer-events-none">
+            <div className="bg-amber-600 text-white font-bold text-lg rounded-xl px-5 py-2 shadow-lg">Trykk mellomrom igjen for å avslutte runden</div>
+          </div>
+        )}
+
+        {/* Bottom: who has answered, and the room code for latecomers */}
+        {guessing && (
+          <div className="absolute bottom-0 inset-x-0 flex items-end justify-between gap-4 p-4 bg-linear-to-t from-black/80 to-transparent">
+            <div className="flex flex-col gap-2 min-w-0">
+              <div className="text-white font-black text-xl drop-shadow">
+                {answered} / {online.length} <span className="text-slate-300 font-semibold text-base">har svart</span>
+              </div>
+              <ul className="flex flex-wrap gap-1.5">
+                {state.players.map((p) => (
+                  <li
+                    key={p.id}
+                    className={`flex items-center gap-1.5 rounded-full pl-2 pr-3 py-1 text-sm font-semibold backdrop-blur transition-colors ${
+                      p.hasGuessed ? "bg-green-600/90 text-white" : "bg-black/60 text-slate-300"
+                    } ${p.connected ? "" : "opacity-40"}`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: playerColor(p.id) }} />
+                    {p.name}
+                    {p.hasGuessed && " ✓"}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <div className="shrink-0">{roomCode}</div>
+          </div>
+        )}
+      </main>
+    );
+  }
 
   return (
     <main className="h-dvh flex flex-col overflow-hidden">
@@ -255,62 +435,8 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
         <div className="text-slate-400 text-sm hidden sm:block">
           Bli med: <span className="font-mono text-yellow-400 font-bold text-lg tracking-widest">{state.code}</span>
         </div>
-        <div className="flex items-center gap-2">
-          {state.status === "round_active" && !counting && (
-            <button onClick={() => room.emit("host:end-round")} className={`${button} bg-amber-600 hover:bg-amber-500 text-white text-sm`}>
-              Avslutt runde
-            </button>
-          )}
-          {state.status === "round_results" && (
-            <button onClick={() => room.emit("host:next")} className={`${button} ${state.reveal?.isLastRound ? "bg-purple-600 hover:bg-purple-500" : "bg-green-600 hover:bg-green-500"} text-white`}>
-              {state.reveal?.isLastRound ? "Vis sluttresultat" : "Neste runde →"}
-            </button>
-          )}
-          {state.status === "finished" && (
-            <>
-              <button onClick={() => room.emit("host:restart")} className={`${button} bg-green-600 hover:bg-green-500 text-white`}>
-                Spill igjen
-              </button>
-              <button onClick={onClose} className={`${button} bg-slate-700 hover:bg-slate-600 text-white`}>Steng rom</button>
-            </>
-          )}
-        </div>
+        {controls}
       </header>
-
-      {counting && state.startsAt && (
-        <div className="flex-1">
-          <Countdown round={state.round} secondsLeft={Math.ceil((state.startsAt - now) / 1000)} />
-        </div>
-      )}
-
-      {state.status === "round_active" && !counting && (
-        <div className="flex-1 min-h-0 grid lg:grid-cols-[1fr_320px]">
-          <div className="relative bg-black min-h-0">
-            {state.media?.type === "image" && <img src={state.media.url} alt="" className="absolute inset-0 w-full h-full object-contain" />}
-            {state.media?.type === "video" && (
-              <video src={state.media.url} className="absolute inset-0 w-full h-full object-contain" autoPlay loop muted playsInline controls />
-            )}
-          </div>
-          <aside className="bg-slate-900 border-l border-slate-700 p-5 flex flex-col gap-5 overflow-y-auto">
-            {secondsLeft !== null && (
-              <div className={`text-7xl font-black tabular-nums text-center ${secondsLeft <= 10 ? "text-red-400" : "text-white"}`}>{secondsLeft}</div>
-            )}
-            <div className="text-center">
-              <div className="text-4xl font-black text-white">{answered} / {online.length}</div>
-              <div className="text-slate-400">har svart</div>
-            </div>
-            <ul className="flex flex-col gap-1.5">
-              {state.players.map((p) => (
-                <li key={p.id} className={`flex items-center gap-2 rounded-lg px-3 py-2 bg-slate-800 ${p.connected ? "" : "opacity-40"}`}>
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: playerColor(p.id) }} />
-                  <span className="text-white font-semibold flex-1 truncate">{p.name}</span>
-                  <span className={p.hasGuessed ? "text-green-400" : "text-slate-600"}>{p.hasGuessed ? "✓" : "…"}</span>
-                </li>
-              ))}
-            </ul>
-          </aside>
-        </div>
-      )}
 
       {state.status === "round_results" && state.reveal && (
         <div className="flex-1 min-h-0 grid lg:grid-cols-[1fr_420px]">

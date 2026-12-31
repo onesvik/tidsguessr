@@ -27,6 +27,8 @@ Optional: copy `.env.example` to `.env` and set `ADMIN_PIN` so only you can host
 6. After each round the TV shows everyone's pins, the answer and the standings. The host moves on with **Neste runde**.
 7. At the end, **Spill igjen** starts a new game with the same players.
 
+On the TV, host buttons fade out when the mouse is still. Keys: **Space** next round (during a round: press twice to end it early), **F** fullscreen, **M** sound on/off.
+
 Phones that lock, lose WiFi or refresh rejoin on their own, with their points. The host screen can be refreshed too; the room waits up to 15 minutes for the host to come back. Players can join mid-game.
 
 ### Scoring
