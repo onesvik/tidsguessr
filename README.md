@@ -24,10 +24,10 @@ Optional: copy `.env.example` to `.env` and set `ADMIN_PIN` so only you can host
 3. Host adds rounds: drop photos and videos in, or load a saved pack. Location and date are read from the photo when it has them; check them, and fill in what's missing (marked in orange).
 4. Host picks a time per round and clicks **Start spill**.
 5. Each round: 3-2-1, then the photo shows on the TV. Phones are the controller: players drop a pin on the map, pick year and month, and send. Whatever is set when time runs out still counts, even if not sent. The round ends early once everyone has answered.
-6. After each round the TV shows everyone's pins, the answer and the standings. The host moves on with **Neste runde**.
+6. After each round the TV reveals in steps: the photo with the answer, then everyone's pins drop onto the map, then the standings count up. Phones stay on "look at the TV" until the standings show, then show the player's own points. The host moves on with **Neste runde** (or skips the reveal with **Hopp til poeng**).
 7. At the end, **Spill igjen** starts a new game with the same players.
 
-On the TV, host buttons fade out when the mouse is still. Keys: **Space** next round (during a round: press twice to end it early), **F** fullscreen, **M** sound on/off.
+On the TV, host buttons fade out when the mouse is still. Keys: **Space** skip the reveal / next round (during a round: press twice to end it early), **F** fullscreen, **M** sound on/off.
 
 Phones that lock, lose WiFi or refresh rejoin on their own, with their points. The host screen can be refreshed too; the room waits up to 15 minutes for the host to come back. Players can join mid-game.
 

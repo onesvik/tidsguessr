@@ -50,8 +50,12 @@ export interface RevealRow {
 
 export interface Reveal {
   correct: { lat: number | null; lng: number | null; year: number | null; month: number | null };
+  /** The host's caption for the photo, shown with the answer. */
+  label: string;
   rows: RevealRow[];
   isLastRound: boolean;
+  /** Server clock (ms) when the reveal started; TV and phones time its steps from this. */
+  revealedAt: number;
 }
 
 export interface FinalRow {
@@ -86,5 +90,17 @@ export interface RoomState {
 export type Ack<T = object> = (res: ({ ok: true } & T) | { ok: false; error: string }) => void;
 
 export const COUNTDOWN_MS = 3000;
+
+/** The TV's reveal: photo with the answer, then pins on the map, then the standings. Phones show scores at the end. */
+export const REVEAL_PHOTO_MS = 3000;
+export const REVEAL_PINS_MS = 4000;
+export const REVEAL_MS = REVEAL_PHOTO_MS + REVEAL_PINS_MS;
+
+export type RevealStage = "photo" | "pins" | "scores";
+export function revealStage(elapsedMs: number): RevealStage {
+  if (elapsedMs < REVEAL_PHOTO_MS) return "photo";
+  if (elapsedMs < REVEAL_MS) return "pins";
+  return "scores";
+}
 export const TIMER_CHOICES = [0, 30, 60, 90, 120];
 export const NAME_MAX = 24;

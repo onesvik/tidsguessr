@@ -1,4 +1,5 @@
 import type { FinalRow, RevealRow } from "@/lib/protocol";
+import CountUp from "./CountUp";
 import { points } from "@/lib/format";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -11,7 +12,8 @@ function Place({ i }: { i: number }) {
   );
 }
 
-export function RoundStandings({ rows, meId, big = false }: { rows: RevealRow[]; meId?: string; big?: boolean }) {
+/** With `animate`, points count up and rows slide in one after another. */
+export function RoundStandings({ rows, meId, big = false, animate = false }: { rows: RevealRow[]; meId?: string; big?: boolean; animate?: boolean }) {
   return (
     <ol className="flex flex-col gap-2">
       {rows.map((r, i) => {
@@ -20,7 +22,8 @@ export function RoundStandings({ rows, meId, big = false }: { rows: RevealRow[];
         return (
           <li
             key={r.playerId}
-            className={`flex items-center gap-3 rounded-xl ${big ? "px-5 py-3" : "px-4 py-2.5"} ${
+            style={animate ? { animationDelay: `${i * 80}ms` } : undefined}
+            className={`${animate ? "page-transition" : ""} flex items-center gap-3 rounded-xl ${big ? "px-5 py-3" : "px-4 py-2.5"} ${
               me ? "bg-blue-900/70 border border-blue-500" : "bg-slate-800"
             } ${r.connected ? "" : "opacity-50"}`}
           >
@@ -36,9 +39,11 @@ export function RoundStandings({ rows, meId, big = false }: { rows: RevealRow[];
             )}
             <div className="text-right shrink-0">
               <div className={`font-black tabular-nums ${big ? "text-3xl" : "text-xl"} ${me ? "text-blue-200" : "text-yellow-400"}`}>
-                {points(r.totalScore)}
+                {animate ? <CountUp from={r.totalScore - r.score.total} to={r.totalScore} /> : points(r.totalScore)}
               </div>
-              <div className="text-slate-400 text-xs">+{points(r.score.total)}</div>
+              <div className={`text-slate-400 ${big ? "text-sm" : "text-xs"}`}>
+                {animate ? <CountUp to={r.score.total} prefix="+" /> : `+${points(r.score.total)}`}
+              </div>
             </div>
           </li>
         );

@@ -6,11 +6,12 @@ import { useParams, useRouter } from "next/navigation";
 import type { Socket } from "socket.io-client";
 import { MonthSelect, YearSlider, YearStepper } from "@/components/GuessInputs";
 import MyRound from "@/components/MyRound";
-import { FinalStandings, RoundStandings } from "@/components/Standings";
+import CountUp from "@/components/CountUp";
+import { FinalStandings } from "@/components/Standings";
 import { playerColor } from "@/lib/colors";
 import { points } from "@/lib/format";
 import { MONTHS } from "@/lib/months";
-import type { Guess, RoomState } from "@/lib/protocol";
+import { REVEAL_MS, type Guess, type RoomState } from "@/lib/protocol";
 import { load, playerKey, remove, save, type PlayerSession } from "@/lib/storage";
 import { useRoom, useTicker } from "@/lib/useRoom";
 
@@ -65,7 +66,7 @@ export default function GamePage() {
       )}
       {state.status === "lobby" && <Lobby state={state} onLeave={leave} />}
       {state.status === "round_active" && <ActiveRound key={state.round} state={state} room={room} />}
-      {state.status === "round_results" && <RevealView key={state.round} state={state} />}
+      {state.status === "round_results" && <RevealView key={state.round} state={state} room={room} />}
       {state.status === "finished" && state.final && (
         <main className="page-transition flex flex-col items-center min-h-dvh px-4 py-10 gap-6 max-w-lg mx-auto w-full">
           <h1 className="text-4xl font-black text-white">Sluttresultat</h1>
@@ -263,56 +264,72 @@ function GuessView({ state, room, now }: { state: RoomState; room: Room; now: nu
   );
 }
 
-function RevealView({ state }: { state: RoomState }) {
-  const [tab, setTab] = useState<"me" | "board">("me");
+function RevealView({ state, room }: { state: RoomState; room: Room }) {
   const reveal = state.reveal;
+  const elapsed = reveal ? room.serverNow() - reveal.revealedAt : 0;
+  const waiting = elapsed < REVEAL_MS;
+  // Tick only until the TV reaches the standings.
+  useTicker(waiting);
   if (!reveal) return null;
   const meId = state.you?.id;
-  const myRow = reveal.rows.find((r) => r.playerId === meId);
-  const myRank = reveal.rows.findIndex((r) => r.playerId === meId) + 1;
+  const myIndex = reveal.rows.findIndex((r) => r.playerId === meId);
+  const myRow = myIndex >= 0 ? reveal.rows[myIndex] : undefined;
+  const myRank = myIndex + 1;
+  const delta = myRow?.prevRank != null ? myRow.prevRank - myRank : null;
   const { correct } = reveal;
 
+  // Nothing here until the TV has shown the answer and the pins, so no phone spoils it.
+  if (waiting) {
+    return (
+      <main className="page-transition flex flex-col items-center justify-center h-dvh gap-3 px-6 text-center">
+        <div className="text-slate-400 text-sm font-semibold uppercase tracking-widest">Runde {state.round + 1} / {state.totalRounds}</div>
+        <div className="text-6xl">👀</div>
+        <div className="text-2xl font-bold text-white">Se på TV-en</div>
+        <div className="text-slate-400 text-sm">Poengene dine kommer straks.</div>
+      </main>
+    );
+  }
+
+  const myGuess = myRow?.score.guess;
   return (
     <main className="page-transition flex flex-col h-dvh overflow-hidden">
       <div className="shrink-0 bg-slate-800 border-b border-slate-700 px-4 py-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-slate-400 text-xs">Runde {state.round + 1} / {state.totalRounds}</div>
-          {myRow && (
-            <div className="text-yellow-400 font-black text-lg leading-tight whitespace-nowrap">
-              +{points(myRow.score.total)} <span className="text-slate-400 font-semibold text-sm">· nr. {myRank}</span>
+          {myRow ? (
+            <div className="text-yellow-400 font-black text-2xl leading-tight tabular-nums">
+              <CountUp to={myRow.score.total} prefix="+" />
             </div>
+          ) : (
+            <div className="text-slate-400 font-semibold">Du var ikke med</div>
           )}
         </div>
-        <div className="flex bg-slate-700 rounded-lg p-0.5 shrink-0">
-          {(["me", "board"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTab(t)}
-              className={`px-3 py-1.5 rounded-md text-sm font-bold transition-colors ${tab === t ? "bg-white text-slate-900" : "text-slate-400"}`}
-            >
-              {t === "me" ? "Mitt resultat" : "Poengtavle"}
-            </button>
-          ))}
-        </div>
+        {myRow && (
+          <div className="text-right shrink-0">
+            <div className="text-white font-black text-2xl">nr. {myRank}</div>
+            {delta !== null && delta !== 0 && (
+              <div className={`text-sm font-bold ${delta > 0 ? "text-green-400" : "text-red-400"}`}>
+                {delta > 0 ? `↑ ${delta} plass${delta === 1 ? "" : "er"}` : `↓ ${-delta} plass${delta === -1 ? "" : "er"}`}
+              </div>
+            )}
+            <div className="text-slate-400 text-xs tabular-nums">{points(myRow.totalScore)} totalt</div>
+          </div>
+        )}
       </div>
 
-      <div className="shrink-0 h-[38dvh] border-b border-slate-700">
+      <div className="shrink-0 h-[34dvh] border-b border-slate-700">
         <ResultMap
           answer={correct.lat !== null && correct.lng !== null ? { lat: correct.lat, lng: correct.lng } : null}
-          guesses={reveal.rows.flatMap((r) =>
-            r.score.guess?.lat != null && r.score.guess.lng != null
-              ? [{ id: r.playerId, name: r.name, lat: r.score.guess.lat, lng: r.score.guess.lng, color: playerColor(r.playerId), me: r.playerId === meId }]
-              : [],
-          )}
+          guesses={
+            myRow && myGuess?.lat != null && myGuess.lng != null
+              ? [{ id: myRow.playerId, name: "Deg", lat: myGuess.lat, lng: myGuess.lng, color: playerColor(myRow.playerId), me: true }]
+              : []
+          }
         />
       </div>
 
       <div className="flex-1 overflow-y-auto p-4">
-        {tab === "me" ? (
-          myRow ? <MyRound score={myRow.score} correct={correct} /> : <p className="text-slate-400 text-center mt-8">Du var ikke med denne runden.</p>
-        ) : (
-          <RoundStandings rows={reveal.rows} meId={meId} />
-        )}
+        {myRow ? <MyRound score={myRow.score} correct={correct} /> : <p className="text-slate-400 text-center mt-8">Du var ikke med denne runden.</p>}
       </div>
 
       <div className="shrink-0 px-4 py-3 text-center border-t border-slate-700">

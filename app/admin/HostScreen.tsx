@@ -8,7 +8,7 @@ import JoinCard from "@/components/JoinCard";
 import { FinalStandings, RoundStandings } from "@/components/Standings";
 import { playerColor } from "@/lib/colors";
 import { MONTHS } from "@/lib/months";
-import { TIMER_CHOICES, type MediaItem, type RoomState } from "@/lib/protocol";
+import { REVEAL_PHOTO_MS, REVEAL_PINS_MS, revealStage, TIMER_CHOICES, type MediaItem, type Reveal, type RoomState } from "@/lib/protocol";
 import { beep, setMuted, unlockAudio } from "@/lib/sound";
 import { HOST_KEY, load, PIN_KEY, remove, save, type HostSession } from "@/lib/storage";
 import { useRoom, useTicker } from "@/lib/useRoom";
@@ -265,15 +265,16 @@ function toggleFullscreen() {
 
 /** What runs on the TV during the game, with the host's controls. */
 function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose: () => void }) {
-  useTicker(state.status === "round_active");
   const now = room.serverNow();
+  const revealElapsed = state.reveal ? now - state.reveal.revealedAt : 0;
+  const revealing = state.status === "round_results" && revealStage(revealElapsed) !== "scores";
+  useTicker(state.status === "round_active" || revealing, 100);
   const counting = state.status === "round_active" && state.startsAt !== null && now < state.startsAt;
   const guessing = state.status === "round_active" && !counting;
   const countLeft = counting && state.startsAt ? Math.ceil((state.startsAt - now) / 1000) : null;
   const secondsLeft = state.endsAt ? Math.max(0, Math.ceil((state.endsAt - now) / 1000)) : null;
   const online = state.players.filter((p) => p.connected);
   const answered = online.filter((p) => p.hasGuessed).length;
-  const item = state.host?.media[state.round];
   const idle = useIdle(3000);
   const [sound, setSound] = useState(true);
   const [confirmEnd, setConfirmEnd] = useState(false);
@@ -308,7 +309,7 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
       else if (e.key === "m" || e.key === "M") setSound((s) => !s);
       else if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
-        if (state.status === "round_results") room.emit("host:next");
+        if (state.status === "round_results") room.emit(revealing ? "host:skip-reveal" : "host:next");
         else if (guessing) {
           setConfirmEnd(!confirmEnd);
           if (confirmEnd) room.emit("host:end-round");
@@ -317,7 +318,7 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.status, guessing, confirmEnd, room]);
+  }, [state.status, guessing, confirmEnd, revealing, room]);
 
   const controls = (
     <div className="flex items-center gap-2">
@@ -326,7 +327,12 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
           Avslutt runde
         </button>
       )}
-      {state.status === "round_results" && (
+      {state.status === "round_results" && revealing && (
+        <button onClick={() => room.emit("host:skip-reveal")} className={`${button} bg-slate-700 hover:bg-slate-600 text-white`}>
+          Hopp til poeng
+        </button>
+      )}
+      {state.status === "round_results" && !revealing && (
         <button onClick={next} className={`${button} ${state.reveal?.isLastRound ? "bg-purple-600 hover:bg-purple-500" : "bg-green-600 hover:bg-green-500"} text-white`}>
           {state.reveal?.isLastRound ? "Vis sluttresultat" : "Neste runde →"}
         </button>
@@ -439,31 +445,7 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
       </header>
 
       {state.status === "round_results" && state.reveal && (
-        <div className="flex-1 min-h-0 grid lg:grid-cols-[1fr_420px]">
-          <div className="min-h-[50dvh]">
-            <ResultMap
-              answer={state.reveal.correct.lat !== null && state.reveal.correct.lng !== null ? { lat: state.reveal.correct.lat, lng: state.reveal.correct.lng } : null}
-              guesses={state.reveal.rows.flatMap((r) =>
-                r.score.guess?.lat != null && r.score.guess.lng != null
-                  ? [{ id: r.playerId, name: r.name, lat: r.score.guess.lat, lng: r.score.guess.lng, color: playerColor(r.playerId) }]
-                  : [],
-              )}
-            />
-          </div>
-          <aside className="bg-slate-900 border-l border-slate-700 p-5 flex flex-col gap-4 overflow-y-auto">
-            <div className="flex gap-3 items-center bg-slate-800 rounded-xl p-3">
-              {state.media?.type === "image" && <img src={state.media.url} alt="" className="w-24 h-16 object-cover rounded-lg shrink-0" />}
-              <div className="min-w-0">
-                <div className="text-green-400 font-black text-2xl">
-                  {state.reveal.correct.month ? `${MONTHS[state.reveal.correct.month - 1]} ` : ""}
-                  {state.reveal.correct.year ?? ""}
-                </div>
-                {item && <div className="text-slate-400 text-sm truncate">{item.label}</div>}
-              </div>
-            </div>
-            <RoundStandings rows={state.reveal.rows} big />
-          </aside>
-        </div>
+        <HostReveal state={state} reveal={state.reveal} elapsed={revealElapsed} />
       )}
 
       {state.status === "finished" && state.final && (
@@ -474,5 +456,79 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
         </div>
       )}
     </main>
+  );
+}
+
+/** The TV's reveal, in three steps timed from the server's `revealedAt`. */
+function HostReveal({ state, reveal, elapsed }: { state: RoomState; reveal: Reveal; elapsed: number }) {
+  const stage = revealStage(elapsed);
+  const { correct } = reveal;
+  const date = `${correct.month ? `${MONTHS[correct.month - 1]} ` : ""}${correct.year ?? ""}`.trim();
+
+  // Farthest guess first, closest last, for suspense.
+  const guesses = reveal.rows
+    .filter((r) => r.score.guess?.lat != null && r.score.guess.lng != null)
+    .sort((a, b) => (b.score.distanceKm ?? 0) - (a.score.distanceKm ?? 0))
+    .map((r) => ({ id: r.playerId, name: r.name, lat: r.score.guess!.lat!, lng: r.score.guess!.lng!, color: playerColor(r.playerId) }));
+  const perPin = REVEAL_PINS_MS / Math.max(1, guesses.length + 1);
+  const shown = stage === "photo" ? 0 : stage === "scores" ? guesses.length : Math.min(guesses.length, Math.floor((elapsed - REVEAL_PHOTO_MS) / perPin));
+
+  // Pips as pins land, and a little fanfare for the standings.
+  useEffect(() => {
+    if (shown > 0 && stage === "pins") beep(600 + shown * 40, 70, 0.12);
+  }, [shown, stage]);
+  useEffect(() => {
+    if (stage === "pins") beep(700, 160);
+    if (stage === "scores") {
+      beep(660, 120);
+      setTimeout(() => beep(990, 260), 130);
+    }
+  }, [stage]);
+
+  const answerBlock = (big: boolean) => (
+    <div className="min-w-0">
+      {date && <div className={`text-green-400 font-black capitalize ${big ? "text-7xl drop-shadow-lg" : "text-3xl"}`}>{date}</div>}
+      {reveal.label && <div className={`text-white font-semibold ${big ? "text-3xl mt-2 drop-shadow" : "text-lg truncate"}`}>{reveal.label}</div>}
+    </div>
+  );
+
+  if (stage === "photo") {
+    return (
+      <div className="relative flex-1 min-h-0 bg-black">
+        {state.media?.type === "image" && <img src={state.media.url} alt="" className="absolute inset-0 w-full h-full object-contain" />}
+        {state.media?.type === "video" && (
+          <video src={state.media.url} className="absolute inset-0 w-full h-full object-contain" autoPlay loop muted playsInline />
+        )}
+        <div className="page-transition absolute bottom-0 inset-x-0 p-10 bg-linear-to-t from-black/90 via-black/60 to-transparent">
+          <div className="text-slate-300 text-xl font-semibold uppercase tracking-widest mb-2">Fasit</div>
+          {answerBlock(true)}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 min-h-0 grid lg:grid-cols-[1fr_460px]">
+      <div className="min-h-[50dvh]">
+        <ResultMap
+          answer={correct.lat !== null && correct.lng !== null ? { lat: correct.lat, lng: correct.lng } : null}
+          guesses={guesses}
+          shown={shown}
+        />
+      </div>
+      <aside className="bg-slate-900 border-l border-slate-700 p-5 flex flex-col gap-4 overflow-y-auto">
+        <div className="bg-slate-800 rounded-xl overflow-hidden">
+          {state.media?.type === "image" && <img src={state.media.url} alt="" className="w-full aspect-video object-cover" />}
+          <div className="p-4">{answerBlock(false)}</div>
+        </div>
+        {stage === "scores" ? (
+          <RoundStandings rows={reveal.rows} big animate />
+        ) : (
+          <div className="text-slate-400 text-xl text-center animate-pulse py-6">
+            {shown} / {guesses.length} gjetninger…
+          </div>
+        )}
+      </aside>
+    </div>
   );
 }
