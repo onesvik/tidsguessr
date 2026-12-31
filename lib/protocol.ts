@@ -83,6 +83,8 @@ export interface RoomState {
   you: { id: string; name: string; guess: Guess | null } | null;
   reveal: Reveal | null;
   final: FinalRow[] | null;
+  /** Server clock (ms) when the final standings started; the podium is timed from this. */
+  finishedAt: number | null;
   /** Only sent to the host. */
   host: { media: MediaItem[] } | null;
 }
@@ -95,6 +97,12 @@ export const COUNTDOWN_MS = 3000;
 export const REVEAL_PHOTO_MS = 3000;
 export const REVEAL_PINS_MS = 4000;
 export const REVEAL_MS = REVEAL_PHOTO_MS + REVEAL_PINS_MS;
+
+/** The final podium on the TV: third, second, then the winner, then everyone. Phones wait for FINAL_MS. */
+export const FINAL_THIRD_MS = 1500;
+export const FINAL_SECOND_MS = 3500;
+export const FINAL_FIRST_MS = 6000;
+export const FINAL_MS = 8500;
 
 export type RevealStage = "photo" | "pins" | "scores";
 export function revealStage(elapsedMs: number): RevealStage {

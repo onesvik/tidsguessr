@@ -3,6 +3,7 @@ import type { Server, Socket } from "socket.io";
 import {
   COUNTDOWN_MS,
   NAME_MAX,
+  FINAL_MS,
   REVEAL_MS,
   type Ack,
   type FinalRow,
@@ -52,6 +53,8 @@ interface Room {
   endsAt: number | null;
   roundTimer: NodeJS.Timeout | null;
   reveal: Reveal | null;
+  /** When the final standings started; the TV's podium is timed from this. */
+  finishedAt: number | null;
 }
 
 type SocketData = { code?: string; role?: "host" | "player"; playerId?: string };
@@ -165,6 +168,7 @@ function buildState(room: Room, data: SocketData): RoomState {
     you: me ? { id: me.id, name: me.name, guess: room.guesses.get(me.id) ?? null } : null,
     reveal: room.status === "round_results" ? room.reveal : null,
     final,
+    finishedAt: room.status === "finished" ? room.finishedAt : null,
     host: isHost ? { media: room.media } : null,
   };
 }
@@ -277,6 +281,7 @@ export function attachGame(io: Server) {
     room.round = -1;
     room.guesses.clear();
     room.reveal = null;
+    room.finishedAt = null;
     room.startsAt = room.endsAt = null;
     for (const p of room.players.values()) {
       p.totalScore = 0;
@@ -340,6 +345,7 @@ export function attachGame(io: Server) {
         endsAt: null,
         roundTimer: null,
         reveal: null,
+        finishedAt: null,
       };
       rooms.set(room.code, room);
       cb({ ok: true, code: room.code, hostToken: room.hostToken });
@@ -408,10 +414,19 @@ export function attachGame(io: Server) {
       if (!room || room.status !== "round_results") return;
       if (room.round + 1 >= room.media.length) {
         room.status = "finished";
+        room.finishedAt = Date.now();
         broadcast(room);
       } else {
         startRound(room, room.round + 1);
       }
+    });
+
+    // Jump the podium to the full list, on the TV and the phones.
+    on("host:skip-final", () => {
+      const room = hostRoom(socket);
+      if (room?.status !== "finished" || room.finishedAt === null) return;
+      room.finishedAt = Math.min(room.finishedAt, Date.now() - FINAL_MS);
+      broadcast(room);
     });
 
     on("host:restart", () => {
