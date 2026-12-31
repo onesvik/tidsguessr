@@ -23,7 +23,7 @@ Optional: copy `.env.example` to `.env` and set `ADMIN_PIN` so only you can host
 2. **Players** scan the QR code on the screen (or type the address and the 4-letter room code) and pick a name.
 3. Host adds rounds: drop photos and videos in, or load a saved pack. Location and date are read from the photo when it has them; check them, and fill in what's missing (marked in orange).
 4. Host picks a time per round and clicks **Start spill**.
-5. Each round: 3-2-1, then players switch between **Bilde** and **Kart**, drop a pin, pick year and month, and send. A pin placed but not sent still counts when time runs out. The round ends early once everyone has answered.
+5. Each round: 3-2-1, then the photo shows on the TV. Phones are the controller: players drop a pin on the map, pick year and month, and send. Whatever is set when time runs out still counts, even if not sent. The round ends early once everyone has answered.
 6. After each round the TV shows everyone's pins, the answer and the standings. The host moves on with **Neste runde**.
 7. At the end, **Spill igjen** starts a new game with the same players.
 
