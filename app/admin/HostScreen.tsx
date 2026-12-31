@@ -5,10 +5,11 @@ import dynamic from "next/dynamic";
 import type { Socket } from "socket.io-client";
 import MediaManager, { missingAnswers } from "@/components/admin/MediaManager";
 import JoinCard from "@/components/JoinCard";
-import { FinalStandings, RoundStandings } from "@/components/Standings";
+import Podium from "@/components/Podium";
+import { RoundStandings } from "@/components/Standings";
 import { playerColor } from "@/lib/colors";
 import { MONTHS } from "@/lib/months";
-import { REVEAL_PHOTO_MS, REVEAL_PINS_MS, revealStage, TIMER_CHOICES, type MediaItem, type Reveal, type RoomState } from "@/lib/protocol";
+import { FINAL_MS, REVEAL_PHOTO_MS, REVEAL_PINS_MS, revealStage, TIMER_CHOICES, type MediaItem, type Reveal, type RoomState } from "@/lib/protocol";
 import { beep, setMuted, unlockAudio } from "@/lib/sound";
 import { HOST_KEY, load, PIN_KEY, remove, save, type HostSession } from "@/lib/storage";
 import { useRoom, useTicker } from "@/lib/useRoom";
@@ -268,7 +269,9 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
   const now = room.serverNow();
   const revealElapsed = state.reveal ? now - state.reveal.revealedAt : 0;
   const revealing = state.status === "round_results" && revealStage(revealElapsed) !== "scores";
-  useTicker(state.status === "round_active" || revealing, 100);
+  const finalElapsed = state.finishedAt ? now - state.finishedAt : FINAL_MS;
+  const podium = state.status === "finished" && finalElapsed < FINAL_MS;
+  useTicker(state.status === "round_active" || revealing || podium, 100);
   const counting = state.status === "round_active" && state.startsAt !== null && now < state.startsAt;
   const guessing = state.status === "round_active" && !counting;
   const countLeft = counting && state.startsAt ? Math.ceil((state.startsAt - now) / 1000) : null;
@@ -310,6 +313,7 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
       else if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
         if (state.status === "round_results") room.emit(revealing ? "host:skip-reveal" : "host:next");
+        else if (podium) room.emit("host:skip-final");
         else if (guessing) {
           setConfirmEnd(!confirmEnd);
           if (confirmEnd) room.emit("host:end-round");
@@ -318,7 +322,7 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [state.status, guessing, confirmEnd, revealing, room]);
+  }, [state.status, guessing, confirmEnd, revealing, podium, room]);
 
   const controls = (
     <div className="flex items-center gap-2">
@@ -335,6 +339,11 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
       {state.status === "round_results" && !revealing && (
         <button onClick={next} className={`${button} ${state.reveal?.isLastRound ? "bg-purple-600 hover:bg-purple-500" : "bg-green-600 hover:bg-green-500"} text-white`}>
           {state.reveal?.isLastRound ? "Vis sluttresultat" : "Neste runde →"}
+        </button>
+      )}
+      {podium && (
+        <button onClick={() => room.emit("host:skip-final")} className={`${button} bg-slate-700 hover:bg-slate-600 text-white`}>
+          Vis hele lista
         </button>
       )}
       {state.status === "finished" && (
@@ -450,8 +459,8 @@ function Show({ state, room, onClose }: { state: RoomState; room: Room; onClose:
 
       {state.status === "finished" && state.final && (
         <div className="flex-1 overflow-y-auto">
-          <div className="max-w-2xl mx-auto px-4 py-8">
-            <FinalStandings rows={state.final} />
+          <div className="px-4 py-8">
+            <Podium rows={state.final} elapsed={finalElapsed} />
           </div>
         </div>
       )}

@@ -11,7 +11,7 @@ import { FinalStandings } from "@/components/Standings";
 import { playerColor } from "@/lib/colors";
 import { points } from "@/lib/format";
 import { MONTHS } from "@/lib/months";
-import { REVEAL_MS, type Guess, type RoomState } from "@/lib/protocol";
+import { FINAL_MS, REVEAL_MS, type FinalRow, type Guess, type RoomState } from "@/lib/protocol";
 import { load, playerKey, remove, save, type PlayerSession } from "@/lib/storage";
 import { useRoom, useTicker } from "@/lib/useRoom";
 
@@ -67,14 +67,7 @@ export default function GamePage() {
       {state.status === "lobby" && <Lobby state={state} onLeave={leave} />}
       {state.status === "round_active" && <ActiveRound key={state.round} state={state} room={room} />}
       {state.status === "round_results" && <RevealView key={state.round} state={state} room={room} />}
-      {state.status === "finished" && state.final && (
-        <main className="page-transition flex flex-col items-center min-h-dvh px-4 py-10 gap-6 max-w-lg mx-auto w-full">
-          <h1 className="text-4xl font-black text-white">Sluttresultat</h1>
-          <FinalStandings rows={state.final} meId={state.you?.id} />
-          <p className="text-slate-400 text-sm animate-pulse text-center">Venter på at verten starter et nytt spill…</p>
-          <button onClick={leave} className="text-slate-400 underline text-sm">Forlat rommet</button>
-        </main>
-      )}
+      {state.status === "finished" && state.final && <FinalView state={state} final={state.final} room={room} onLeave={leave} />}
     </>
   );
 }
@@ -337,6 +330,47 @@ function RevealView({ state, room }: { state: RoomState; room: Room }) {
           {reveal.isLastRound ? "Venter på sluttresultatet…" : "Venter på neste runde…"}
         </p>
       </div>
+    </main>
+  );
+}
+
+function FinalView({ state, final, room, onLeave }: { state: RoomState; final: FinalRow[]; room: Room; onLeave: () => void }) {
+  const elapsed = state.finishedAt ? room.serverNow() - state.finishedAt : FINAL_MS;
+  const waiting = elapsed < FINAL_MS;
+  // Tick only until the TV's podium is done.
+  useTicker(waiting);
+  const meId = state.you?.id;
+  const myIndex = final.findIndex((r) => r.playerId === meId);
+  const me = myIndex >= 0 ? final[myIndex] : undefined;
+
+  if (waiting) {
+    return (
+      <main className="page-transition flex flex-col items-center justify-center h-dvh gap-3 px-6 text-center">
+        <div className="text-slate-400 text-sm font-semibold uppercase tracking-widest">Sluttresultat</div>
+        <div className="text-6xl">🏆</div>
+        <div className="text-2xl font-bold text-white">Se på TV-en</div>
+        <div className="text-slate-400 text-sm">Hvem vant?</div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="page-transition flex flex-col items-center min-h-dvh px-4 py-8 gap-6 max-w-lg mx-auto w-full">
+      {me && (
+        <div className="w-full bg-slate-800 rounded-2xl p-5 text-center">
+          <div className="text-slate-400 text-sm">Du ble</div>
+          <div className="text-white font-black text-5xl my-1">
+            {myIndex < 3 ? ["🥇", "🥈", "🥉"][myIndex] + " " : ""}nr. {myIndex + 1}
+          </div>
+          <div className="text-slate-400 text-sm">av {final.length}</div>
+          <div className="text-yellow-400 font-black text-3xl mt-3 tabular-nums">
+            <CountUp to={me.totalScore} /> <span className="text-slate-400 text-base font-semibold">poeng</span>
+          </div>
+        </div>
+      )}
+      <FinalStandings rows={final} meId={meId} />
+      <p className="text-slate-400 text-sm animate-pulse text-center">Venter på at verten starter et nytt spill…</p>
+      <button onClick={onLeave} className="text-slate-400 underline text-sm">Forlat rommet</button>
     </main>
   );
 }

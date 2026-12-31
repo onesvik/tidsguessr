@@ -52,11 +52,12 @@ export function RoundStandings({ rows, meId, big = false, animate = false }: { r
   );
 }
 
-export function FinalStandings({ rows, meId }: { rows: FinalRow[]; meId?: string }) {
+/** With `hideWinner`, leaves out the trophy card (the TV's podium already shows the winner). */
+export function FinalStandings({ rows, meId, hideWinner = false }: { rows: FinalRow[]; meId?: string; hideWinner?: boolean }) {
   const rounds = rows[0]?.rounds.length ?? 0;
   return (
     <div className="flex flex-col gap-6 w-full">
-      {rows[0] && (
+      {rows[0] && !hideWinner && (
         <div className="bg-linear-to-br from-yellow-500/20 to-amber-600/20 border border-yellow-500/40 rounded-2xl p-6 text-center">
           <div className="text-5xl mb-2">🏆</div>
           <div className="text-white font-black text-3xl">{rows[0].name}</div>
